@@ -1,0 +1,13 @@
+# .NET derleme çıktıları
+bin/
+obj/
+
+# IDE dosyaları
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Çalışma zamanı logları
+*.log

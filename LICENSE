@@ -1,0 +1,218 @@
+Sadeleştirilmiş klasör yapısındaki yalnızca **aktif konsol penceresine odaklı** (`Console.ReadKey` tabanlı, platformdan bağımsız) olay kaydedici ile standart proje dosyalarının tam içeriği:
+
+### `KeyEventLogger.csproj`
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>
+
+```
+
+---
+
+### `KeyEventLogger.cs`
+
+```csharp
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+
+namespace KeyEventLogger;
+
+public sealed record KeyEventArgsData(
+    DateTime Timestamp,
+    ConsoleKey Key,
+    char KeyChar,
+    ConsoleModifiers Modifiers);
+
+public sealed class ConsoleKeyEventLogger : IDisposable
+{
+    private readonly StreamWriter _writer;
+    private bool _disposed;
+
+    public event Action<KeyEventArgsData>? OnKeyEvent;
+
+    public ConsoleKeyEventLogger(string logFilePath)
+    {
+        var directory = Path.GetDirectoryName(logFilePath);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        _writer = new StreamWriter(logFilePath, append: true, encoding: Encoding.UTF8)
+        {
+            AutoFlush = true
+        };
+    }
+
+    public void Run(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            if (!Console.KeyAvailable)
+            {
+                Thread.Sleep(15);
+                continue;
+            }
+
+            ConsoleKeyInfo keyInfo = Console.ReadKey(intercept: true);
+
+            if (keyInfo.Key == ConsoleKey.Escape)
+            {
+                break;
+            }
+
+            var data = new KeyEventArgsData(
+                Timestamp: DateTime.Now,
+                Key: keyInfo.Key,
+                KeyChar: keyInfo.KeyChar,
+                Modifiers: keyInfo.Modifiers);
+
+            string formattedLine = FormatLine(data);
+            _writer.WriteLine(formattedLine);
+            OnKeyEvent?.Invoke(data);
+        }
+    }
+
+    public static string FormatLine(KeyEventArgsData data)
+    {
+        string printableChar = char.IsControl(data.KeyChar)
+            ? "-"
+            : data.KeyChar.ToString();
+
+        string modifiers = data.Modifiers == 0
+            ? "None"
+            : data.Modifiers.ToString();
+
+        return $"[{data.Timestamp:yyyy-MM-dd HH:mm:ss.fff}] Key: {data.Key,-12} | Char: {printableChar,-3} | Modifiers: {modifiers}";
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _writer.Dispose();
+        _disposed = true;
+    }
+}
+
+```
+
+---
+
+### `Program.cs`
+
+```csharp
+using System;
+using System.IO;
+using System.Threading;
+using KeyEventLogger;
+
+string logFilePath = Path.Combine(AppContext.BaseDirectory, "key_events.log");
+
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cts.Cancel();
+};
+
+using var logger = new ConsoleKeyEventLogger(logFilePath);
+logger.OnKeyEvent += data =>
+{
+    Console.WriteLine(ConsoleKeyEventLogger.FormatLine(data));
+};
+
+Console.WriteLine($"Konsol Key Event Logger başlatıldı. Log dosyası: {logFilePath}");
+Console.WriteLine("Yalnızca bu pencere odaktayken basılan tuşlar kaydedilir. Çıkmak için ESC veya Ctrl+C kullanın.");
+
+logger.Run(cts.Token);
+
+Console.WriteLine("Kayıt durduruldu.");
+
+```
+
+---
+
+### `.gitignore`
+
+```gitignore
+# .NET derleme çıktıları
+bin/
+obj/
+
+# IDE dosyaları
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Çalışma zamanı logları
+*.log
+
+```
+
+---
+
+### `README.md`
+
+```markdown
+# KeyEventLogger
+
+Aktif konsol penceresi odaktayken basılan tuşları zaman damgasıyla konsola yazdıran ve dosyaya kaydeden basit bir .NET 8 konsol uygulaması.
+
+## Gereksinimler
+
+- [.NET 8 SDK](https://dotnet.microsoft.com/download)
+
+## Çalıştırma
+
+```bash
+dotnet run
+
+```
+
+Çıktılar uygulama dizinindeki `key_events.log` dosyasına yazılır. Uygulamayı kapatmak için `ESC` veya `Ctrl+C` kullanılabilir.
+
+```
+
+---
+
+### `LICENSE`
+
+```text
+MIT License
+
+Copyright (c) 2026 <Adınız>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
